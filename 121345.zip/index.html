@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>FNAF 1 - Five Nights</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; user-select:none; }
+  body { background:#000; color:#fff; font-family:'Courier New',monospace; overflow:hidden; }
+  #game { position:relative; width:100vw; height:100vh; cursor:crosshair; }
+  
+  #office {
+    position:absolute; inset:0;
+    background:url('office.png') center/cover no-repeat;
+    transition: transform 0.3s ease;
+  }
+  
+  #cameraView {
+    position:absolute; inset:0;
+    background:url('hall.png') center/cover no-repeat;
+    display:none;
+    filter: brightness(0.7) contrast(1.1);
+  }
+  #cameraView::before{
+    content:""; position:absolute; inset:0;
+    background:repeating-linear-gradient(0deg,rgba(0,0,0,0.15) 0,rgba(0,0,0,0.15) 2px,transparent 2px,transparent 4px);
+    pointer-events:none;
+  }
+  #cameraLabel {
+    position:absolute; top:20px; left:30px;
+    font-size:24px; color:#0f0; text-shadow:0 0 5px #0f0;
+    z-index:5;
+  }
+  #recDot {
+    position:absolute; top:25px; right:40px;
+    width:18px; height:18px; border-radius:50%;
+    background:red; animation: blink 1s infinite;
+    z-index:5;
+  }
+  @keyframes blink { 50%{opacity:0.3;} }
+  
+  /* HUD */
+  #hud {
+    position:absolute; bottom:0; left:0; right:0;
+    padding:12px 20px;
+    background:linear-gradient(transparent,rgba(0,0,0,0.85));
+    display:flex; justify-content:space-between; align-items:flex-end;
+    z-index:10; pointer-events:none;
+    font-size:18px;
+  }
+  .stat { background:rgba(0,0,0,0.5); padding:6px 12px; border:1px solid #444; }
+  .power-bar { width:200px; height:14px; background:#222; border:1px solid #555; margin-top:4px; }
+  .power-fill { height:100%; background:linear-gradient(90deg,#0f0,#ff0,#f00); width:100%; transition:width 0.3s; }
+  
+  /* Doors & Lights buttons */
+  .door-controls {
+    position:absolute; top:50%; transform:translateY(-50%);
+    display:flex; flex-direction:column; gap:10px;
+    z-index:8;
+  }
+  #leftCtrl { left:20px; }
+  #rightCtrl { right:20px; }
+  .ctrl-btn {
+    width:90px; height:55px;
+    background:#333; color:#fff; border:2px solid #666;
+    font-size:14px; cursor:pointer; pointer-events:auto;
+    font-family:inherit;
+  }
+  .ctrl-btn.active { background:#c00; border-color:#f44; box-shadow:0 0 10px #f00; }
+  .ctrl-btn.light-on { background:#fc0; color:#000; border-color:#fa0; box-shadow:0 0 15px #fc0; }
+  .ctrl-btn:disabled { opacity:0.3; cursor:not-allowed; }
+  
+  /* Camera flip button */
+  #camToggle {
+    position:absolute; bottom:0; left:50%; transform:translateX(-50%);
+    width:300px; height:40px;
+    background:linear-gradient(#444,#222); color:#fff;
+    border:2px solid #666; cursor:pointer; pointer-events:auto;
+    font-size:16px; z-index:11;
+  }
+  #camToggle:hover { background:linear-gradient(#555,#333); }
+  
+  /* Camera map */
+  #camMap {
+    position:absolute; bottom:50px; right:30px;
+    width:280px; height:200px;
+    background:rgba(20,20,20,0.95); border:2px solid #666;
+    display:none; z-index:12; padding:10px;
+  }
+  #camMap.show { display:block; }
+  .cam-btn {
+    position:absolute; width:60px; height:30px;
+    background:#222; color:#0f0; border:1px solid #0f0;
+    font-size:11px; cursor:pointer; font-family:inherit;
+  }
+  .cam-btn.active { background:#0f0; color:#000; }
+  .cam-btn.foxy-here { animation: foxyAlert 0.5s infinite; }
+  @keyframes foxyAlert { 50%{background:#f00;color:#fff;} }
+  
+  /* Door light effect */
+  .door-lit {
+    position:absolute; top:0; bottom:0; width:30%;
+    background:radial-gradient(ellipse at center,rgba(255,240,180,0.4),transparent 70%);
+    pointer-events:none; z-index:3; display:none;
+  }
+  #leftLit { left:0; }
+  #rightLit { right:0; }
+  
+  .door-closed {
+    position:absolute; top:0; bottom:0; width:25%;
+    background:#111; border:3px solid #333;
+    pointer-events:none; z-index:4; display:none;
+  }
+  #leftDoor { left:0; }
+  #rightDoor { right:0; }
+  
+  /* Foxy peek */
+  #foxyPeek {
+    position:absolute; left:0; top:0; bottom:0; width:30%;
+    background:url('foxy.png') right center/contain no-repeat;
+    display:none; z-index:5;
+    filter: brightness(0.4);
+  }
+  
+  /* Jumpscare */
+  #jumpscare {
+    position:fixed; inset:0;
+    background:url('foxy.png') center/cover no-repeat #000;
+    display:none; z-index:100;
+    animation: shake 0.1s infinite;
+  }
+  @keyframes shake {
+    0%{transform:translate(2px,1px) scale(1.05);}
+    25%{transform:translate(-2px,-1px) scale(1.1);}
+    50%{transform:translate(1px,-2px) scale(1.05);}
+    75%{transform:translate(-1px,2px) scale(1.1);}
+  }
+  
+  /* Menu */
+  #menu, #nightIntro, #gameOver, #victory {
+    position:fixed; inset:0;
+    background:#000;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    z-index:50; gap:30px;
+  }
+  h1 { font-size:64px; color:#f00; text-shadow:0 0 20px #f00; letter-spacing:4px; }
+  h2 { font-size:48px; color:#fff; }
+  .night-btn {
+    padding:15px 40px; background:#222; color:#fff;
+    border:2px solid #666; font-size:22px; cursor:pointer;
+    font-family:inherit; min-width:300px;
+  }
+  .night-btn:hover { background:#444; border-color:#f00; }
+  .night-btn:disabled { opacity:0.3; cursor:not-allowed; }
+  
+  #clock {
+    position:absolute; top:15px; right:30px;
+    font-size:36px; color:#fff; z-index:9;
+    text-shadow:2px 2px 0 #000;
+  }
+  
+  .static-overlay {
+    position:absolute; inset:0;
+    pointer-events:none; opacity:0.08;
+    background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'><filter id='n'><feTurbulence baseFrequency='0.9'/></filter><rect width='100' height='100' filter='url(%23n)'/></svg>");
+    z-index:6;
+  }
+  
+  #warning {
+    position:absolute; top:60px; left:50%; transform:translateX(-50%);
+    color:#f44; font-size:24px; z-index:9;
+    text-shadow:0 0 10px #f00; display:none;
+  }
+</style>
+</head>
+<body>
+
+<div id="menu">
+  <h1>FIVE NIGHTS<br>AT FREDDY'S</h1>
+  <button class="night-btn" data-night="1">Ночь 1</button>
+  <button class="night-btn" data-night="2" disabled>Ночь 2 🔒</button>
+  <button class="night-btn" data-night="3" disabled>Ночь 3 🔒</button>
+  <button class="night-btn" data-night="4" disabled>Ночь 4 🔒</button>
+  <button class="night-btn" data-night="5" disabled>Ночь 5 🔒</button>
+  <button class="night-btn" data-night="6" disabled>Ночь 6 🔒</button>
+</div>
+
+<div id="nightIntro" style="display:none;">
+  <h2 id="nightTitle">Ночь 1</h2>
+  <p style="font-size:20px;color:#aaa;">12:00 AM</p>
+</div>
+
+<div id="game" style="display:none;">
+  <div id="office"></div>
+  <div class="door-lit" id="leftLit"></div>
+  <div class="door-lit" id="rightLit"></div>
+  <div class="door-closed" id="leftDoor"></div>
+  <div class="door-closed" id="rightDoor"></div>
+  <div id="foxyPeek"></div>
+  
+  <div id="cameraView">
+    <div id="cameraLabel">CAM 1A</div>
+    <div id="recDot"></div>
+  </div>
+  
+  <div class="static-overlay"></div>
+  
+  <div id="clock">12:00 AM</div>
+  <div id="warning">⚠ ФОКСИ БЕГУТ!</div>
+  
+  <div class="door-controls" id="leftCtrl">
+    <button class="ctrl-btn" id="leftDoorBtn">ДВЕРЬ</button>
+    <button class="ctrl-btn" id="leftLightBtn">СВЕТ</button>
+  </div>
+  <div class="door-controls" id="rightCtrl">
+    <button class="ctrl-btn" id="rightDoorBtn">ДВЕРЬ</button>
+    <button class="ctrl-btn" id="rightLightBtn">СВЕТ</button>
+  </div>
+  
+  <button id="camToggle">▲ КАМЕРЫ ▲</button>
+  
+  <div id="camMap">
+    <div style="text-style:bold;color:#0f0;font-size:12px;margin-bottom:8px;">КАРТА КАМЕР</div>
+    <button class="cam-btn" data-cam="1A" style="top:40px; left:20px;">1A Сцена</button>
+    <button class="cam-btn" data-cam="1B" style="top:40px; left:100px;">1B Зал</button>
+    <button class="cam-btn" data-cam="1C" style="top:40px; left:180px;">1C Pirate</button>
+    <button class="cam-btn" data-cam="2A" style="top:90px; left:20px;">2A Холл</button>
+    <button class="cam-btn" data-cam="2B" style="top:90px; left:100px;">2B Туалет</button>
+    <button class="cam-btn" data-cam="3A" style="top:90px; left:180px;">3A Кухня</button>
+    <button class="cam-btn" data-cam="4A" style="top:140px; left:20px;">4A Склад</button>
+    <button class="cam-btn" data-cam="4B" style="top:140px; left:100px;">4B Запас</button>
+  </div>
+  
+  <div id="hud">
+    <div class="stat">
+      <div>ЭНЕРГИЯ: <span id="powerNum">100</span>%</div>
+      <div class="power-bar"><div class="power-fill" id="powerFill"></div></div>
+      <div style="font-size:12px;margin-top:3px;">Расход: <span id="usage">▮</span></div>
+    </div>
+    <div class="stat">НОЧЬ <span id="nightNum">1</span></div>
+  </div>
+</div>
+
+<div id="jumpscare"></div>
+
+<div id="gameOver" style="display:none;">
+  <h1 style="color:#f00;">GAME OVER</h1>
+  <button class="night-btn" onclick="location.reload()">Заново</button>
+</div>
+
+<div id="victory" style="display:none;">
+  <h1 style="color:#0f0;">6:00 AM</h1>
+  <h2 id="victoryText">Ночь пройдена!</h2>
+  <button class="night-btn" onclick="location.reload()">В меню</button>
+</div>
+
+<audio id="screamSnd" src="scream.mp3" preload="auto"></audio>
+<audio id="ambient" loop>
+  <source src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=" type="audio/wav">
+</audio>
+
+<script>
+// ========== STATE ==========
+const state = {
+  night: 1,
+  power: 100,
+  hour: 0, // 0=12AM, 5=5AM, 6=6AM win
+  hourTimer: 0,
+  doors: { left:false, right:false },
+  lights: { left:false, right:false },
+  camOpen: false,
+  currentCam: '1A',
+  foxyStage: 0, // 0=cove closed, 1=peek, 2=out, 3=running, 4=at door
+  foxyTimer: 0,
+  foxyMoveDelay: 5000,
+  foxyAtDoor: false,
+  watchingFoxy: 0, // time spent watching foxy cam
+  running: false,
+  unlocked: 1
+};
+
+const els = {
+  game: document.getElementById('game'),
+  menu: document.getElementById('menu'),
+  intro: document.getElementById('nightIntro'),
+  nightTitle: document.getElementById('nightTitle'),
+  gameOver: document.getElementById('gameOver'),
+  victory: document.getElementById('victory'),
+  victoryText: document.getElementById('victoryText'),
+  powerNum: document.getElementById('powerNum'),
+  powerFill: document.getElementById('powerFill'),
+  usage: document.getElementById('usage'),
+  clock: document.getElementById('clock'),
+  nightNum: document.getElementById('nightNum'),
+  leftDoor: document.getElementById('leftDoor'),
+  rightDoor: document.getElementById('rightDoor'),
+  leftLit: document.getElementById('leftLit'),
+  rightLit: document.getElementById('rightLit'),
+  leftDoorBtn: document.getElementById('leftDoorBtn'),
+  rightDoorBtn: document.getElementById('rightDoorBtn'),
+  leftLightBtn: document.getElementById('leftLightBtn'),
+  rightLightBtn: document.getElementById('rightLightBtn'),
+  camToggle: document.getElementById('camToggle'),
+  camMap: document.getElementById('camMap'),
+  cameraView: document.getElementById('cameraView'),
+  cameraLabel: document.getElementById('cameraLabel'),
+  jumpscare: document.getElementById('jumpscare'),
+  scream: document.getElementById('screamSnd'),
+  warning: document.getElementById('warning'),
+  foxyPeek: document.getElementById('foxyPeek'),
+  office: document.getElementById('office')
+};
+
+// ========== MENU ==========
+document.querySelectorAll('.night-btn[data-night]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const n = parseInt(btn.dataset.night);
+    if (n <= state.unlocked) startNight(n);
+  });
+});
+
+function unlockNights() {
+  document.querySelectorAll('.night-btn[data-night]').forEach(btn => {
+    const n = parseInt(btn.dataset.night);
+    if (n <= state.unlocked) {
+      btn.disabled = false;
+      btn.textContent = 'Ночь ' + n;
+    }
+  });
+}
+
+// ========== START NIGHT ==========
+function startNight(n) {
+  state.night = n;
+  state.power = 100;
+  state.hour = 0;
+  state.hourTimer = 0;
+  state.doors = { left:false, right:false };
+  state.lights = { left:false, right:false };
+  state.camOpen = false;
+  state.foxyStage = 0;
+  state.foxyTimer = 0;
+  state.foxyMoveDelay = Math.max(8000 - n*1000, 3000);
+  state.foxyAtDoor = false;
+  state.watchingFoxy = 0;
+  
+  els.menu.style.display = 'none';
+  els.intro.style.display = 'flex';
+  els.nightTitle.textContent = 'Ночь ' + n;
+  els.nightNum.textContent = n;
+  
+  setTimeout(() => {
+    els.intro.style.display = 'none';
+    els.game.style.display = 'block';
+    state.running = true;
+    updateUI();
+  }, 2500);
+}
+
+// ========== CONTROLS ==========
+els.leftDoorBtn.onclick = () => toggleDoor('left');
+els.rightDoorBtn.onclick = () => toggleDoor('right');
+els.leftLightBtn.onclick = () => toggleLight('left');
+els.rightLightBtn.onclick = () => toggleLight('right');
+
+function toggleDoor(side) {
+  if (state.power <= 0) return;
+  state.doors[side] = !state.doors[side];
+  updateUI();
+}
+function toggleLight(side) {
+  if (state.power <= 0) return;
+  // Lights are momentary toggles
+  state.lights[side] = !state.lights[side];
+  // turn off other
+  if (state.lights[side]) {
+    const other = side==='left'?'right':'left';
+    state.lights[other] = false;
+  }
+  updateUI();
+}
+
+els.camToggle.onclick = () => {
+  state.camOpen = !state.camOpen;
+  if (state.camOpen) {
+    els.camMap.classList.add('show');
+    els.cameraView.style.display = 'block';
+    els.camToggle.textContent = '▼ ЗАКРЫТЬ ▼';
+    selectCam(state.currentCam);
+  } else {
+    els.camMap.classList.remove('show');
+    els.cameraView.style.display = 'none';
+    els.camToggle.textContent = '▲ КАМЕРЫ ▲';
+  }
+};
+
+document.querySelectorAll('.cam-btn').forEach(b => {
+  b.onclick = () => selectCam(b.dataset.cam);
+});
+
+function selectCam(id) {
+  state.currentCam = id;
+  els.cameraLabel.textContent = 'CAM ' + id;
+  document.querySelectorAll('.cam-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.cam === id);
+  });
+  // Foxy cove is 1C
+  if (id === '1C') {
+    showFoxyOnCam();
+  } else {
+    els.cameraView.style.backgroundImage = "url('hall.png')";
+  }
+}
+
+function showFoxyOnCam() {
+  // Show different stage of Foxy in cove
+  if (state.foxyStage >= 3) {
+    els.cameraView.style.backgroundImage = "url('hall.png')"; // gone
+    els.cameraLabel.textContent = 'CAM 1C - ПУСТО!';
+    els.cameraLabel.style.color = '#f00';
+  } else {
+    els.cameraView.style.backgroundImage = "url('foxy.png')";
+    els.cameraView.style.backgroundSize = 'contain';
+    els.cameraView.style.backgroundColor = '#000';
+    els.cameraLabel.style.color = '#0f0';
+  }
+}
+
+// ========== UI UPDATE ==========
+function updateUI() {
+  els.powerNum.textContent = Math.max(0,Math.floor(state.power));
+  els.powerFill.style.width = Math.max(0,state.power) + '%';
+  
+  // Power usage indicator
+  let bars = 1;
+  if (state.doors.left) bars++;
+  if (state.doors.right) bars++;
+  if (state.lights.left || state.lights.right) bars++;
+  if (state.camOpen) bars++;
+  els.usage.textContent = '▮'.repeat(bars);
+  
+  // Doors
+  els.leftDoor.style.display = state.doors.left ? 'block' : 'none';
+  els.rightDoor.style.display = state.doors.right ? 'block' : 'none';
+  els.leftDoorBtn.classList.toggle('active', state.doors.left);
+  els.rightDoorBtn.classList.toggle('active', state.doors.right);
+  
+  // Lights
+  els.leftLit.style.display = state.lights.left ? 'block' : 'none';
+  els.rightLit.style.display = state.lights.right ? 'block' : 'none';
+  els.leftLightBtn.classList.toggle('light-on', state.lights.left);
+  els.rightLightBtn.classList.toggle('light-on', state.lights.right);
+  
+  // Foxy peek if light on left and Foxy at door
+  if (state.lights.left && state.foxyAtDoor && !state.doors.left) {
+    els.foxyPeek.style.display = 'block';
+  } else {
+    els.foxyPeek.style.display = 'none';
+  }
+  
+  // Clock
+  const hourDisplay = state.hour === 0 ? 12 : state.hour;
+  els.clock.textContent = hourDisplay + ':00 AM';
+  
+  // Foxy alert on map
+  document.querySelectorAll('.cam-btn').forEach(b => {
+    b.classList.toggle('foxy-here', b.dataset.cam === '1C' && state.foxyStage < 3);
+  });
+}
+
+// ========== JUMPSCARE ==========
+function jumpscare() {
+  if (!state.running) return;
+  state.running = false;
+  els.scream.currentTime = 0;
+  els.scream.volume = 1.0;
+  els.scream.play().catch(()=>{});
+  els.jumpscare.style.display = 'block';
+  setTimeout(() => {
+    els.jumpscare.style.display = 'none';
+    els.game.style.display = 'none';
+    els.gameOver.style.display = 'flex';
+  }, 2500);
+}
+
+// ========== WIN ==========
+function winNight() {
+  state.running = false;
+  els.game.style.display = 'none';
+  els.victory.style.display = 'flex';
+  els.victoryText.textContent = 'Ночь ' + state.night + ' пройдена!';
+  if (state.night >= state.unlocked && state.night < 6) {
+    state.unlocked = state.night + 1;
+  }
+  unlockNights();
+}
+
+// ========== MAIN LOOP ==========
+let lastTime = performance.now();
+function loop(now) {
+  const dt = now - lastTime;
+  lastTime = now;
+  
+  if (state.running) {
+    // Time progression: 1 hour = 60 seconds (1 minute)
+    state.hourTimer += dt;
+    if (state.hourTimer >= 60000) {
+      state.hourTimer = 0;
+      state.hour++;
+      if (state.hour >= 6) {
+        winNight();
+        return requestAnimationFrame(loop);
+      }
+      updateUI();
+    }
+    
+    // Power drain
+    if (state.power > 0) {
+      let drain = 0.04; // base per second baseline (per ~16ms)
+      let bars = 1;
+      if (state.doors.left) bars++;
+      if (state.doors.right) bars++;
+      if (state.lights.left || state.lights.right) bars++;
+      if (state.camOpen) bars++;
+      // Drain proportional to bars
+      const drainPerMs = (bars * 0.0012) + (state.night * 0.0001);
+      state.power -= drainPerMs * dt;
+      if (state.power <= 0) {
+        state.power = 0;
+        state.doors.left = false;
+        state.doors.right = false;
+        state.lights.left = false;
+        state.lights.right = false;
+        state.camOpen = false;
+        els.camMap.classList.remove('show');
+        els.cameraView.style.display = 'none';
+        els.camToggle.textContent = '▲ КАМЕРЫ ▲';
+        // Power out -> jumpscare in 5-15 sec
+        setTimeout(() => {
+          if (state.running) jumpscare();
+        }, 3000 + Math.random()*5000);
+      }
+      updateUI();
+    }
+    
+    // ===== FOXY AI =====
+    if (state.camOpen && state.currentCam === '1C') {
+      state.watchingFoxy += dt;
+      // Reset timer if watching
+      state.foxyTimer = Math.max(0, state.foxyTimer - dt);
+    } else {
+      state.foxyTimer += dt;
+    }
+    
+    if (state.foxyStage < 3 && state.foxyTimer > state.foxyMoveDelay) {
+      state.foxyStage++;
+      state.foxyTimer = 0;
+      
+      if (state.foxyStage === 3) {
+        // Start running
+        els.warning.style.display = 'block';
+        setTimeout(() => els.warning.style.display = 'none', 1500);
+        // Reach door after 2 seconds
+        setTimeout(() => {
+          if (!state.running) return;
+          state.foxyAtDoor = true;
+          updateUI();
+          if (state.doors.left) {
+            // Banged door - foxy retreats, drains power
+            state.power = Math.max(0, state.power - 5);
+            state.foxyStage = 0;
+            state.foxyAtDoor = false;
+            state.foxyTimer = 0;
+            state.foxyMoveDelay += 5000;
+            updateUI();
+          } else {
+            // Jumpscare!
+            jumpscare();
+          }
+        }, 2000);
+      }
+    }
+  }
+  
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+// Keyboard shortcuts
+document.addEventListener('keydown', e => {
+  if (!state.running) return;
+  if (e.key === 'a' || e.key === 'A') toggleDoor('left');
+  if (e.key === 'd' || e.key === 'D') toggleDoor('right');
+  if (e.key === 'q' || e.key === 'Q') toggleLight('left');
+  if (e.key === 'e' || e.key === 'E') toggleLight('right');
+  if (e.key === ' ') els.camToggle.click();
+});
+</script>
+</body>
+</html>
